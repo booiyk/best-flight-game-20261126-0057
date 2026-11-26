@@ -60,9 +60,9 @@ export const WEATHERS = {
     cloud: '#4a5a75', sea: ['#0a2436', '#081a2c', '#050f1c'],
   },
   ash: {
-    label: 'Ash Haze', sun: true, rain: false,
-    sky: ['#3a2f2e', '#6b4a35', '#c97e4a', '#e8a56b'],
-    cloud: '#d8b49a', sea: ['#2a7a72', '#155e5e', '#0a3450'],
+    label: 'Ash Haze', sun: true, rain: false, cloudAlpha: 0.5,
+    sky: ['#160d0b', '#4a2418', '#c25a28', '#ff9a3d'],
+    cloud: '#6e4f42', sea: ['#1d6a66', '#0f4a4a', '#071e33'],
   },
 };
 

@@ -165,7 +165,10 @@ function drawClouds(ctx, view) {
     const wrapped = ((c.x + view.time * c.drift + 800) % 1600) - 800;
     const p = project(view, wrapped, c.y, c.z);
     if (!p || p.s < 0.08) continue;
-    const alpha = clamp(0.85 - p.dz / 6000, 0.12, 0.85);
+    // Ash weather keeps its clouds thin and dark so the ember sky shows
+    // through instead of washing the whole frame pale.
+    const cap = view.flight.course.weather.cloudAlpha || 0.85;
+    const alpha = clamp(cap - p.dz / 6000, 0.12, cap);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = view.flight.course.weather.cloud;
     const r = c.s * p.s;
@@ -185,37 +188,81 @@ function drawIslands(ctx, view) {
     const island = islands[order[k]];
     const p = project(view, island.x, 0, island.z);
     if (!p || p.dz > 5600) continue;
-    const fade = clamp(1.15 - p.dz / 5200, 0.25, 1);
+    // Ash weather: distant islands stay more solid (higher fade floor) so
+    // the chain reads as dark land against the ember sky, not a pale wash.
+    const isAsh = view.flight.course.weather.label === 'Ash Haze';
+    const fade = clamp(1.15 - p.dz / 5200, isAsh ? 0.4 : 0.25, 1);
     const rx = island.rx * p.s;
     const hillH = island.h * p.s;
     ctx.globalAlpha = fade;
     // Sand beach ring.
-    ctx.fillStyle = '#f2d8a0';
+    ctx.fillStyle = isAsh ? '#e0bd85' : '#f2d8a0';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y, rx, Math.max(3, rx * 0.24), 0, 0, Math.PI * 2);
     ctx.fill();
-    // Green hill.
+    // Green hill: deeper, richer green under ash so land, sea and sky
+    // stay three distinct bands instead of one mint wash.
     const g = ctx.createLinearGradient(p.x, p.y - hillH, p.x, p.y);
-    g.addColorStop(0, '#57a85e');
-    g.addColorStop(1, '#276b38');
+    if (isAsh) {
+      g.addColorStop(0, '#3f8a4a');
+      g.addColorStop(1, '#173d26');
+    } else {
+      g.addColorStop(0, '#57a85e');
+      g.addColorStop(1, '#276b38');
+    }
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.ellipse(p.x, p.y - hillH * 0.28, rx * 0.86, hillH, 0, Math.PI, 0);
     ctx.fill();
-    // Volcano cone and smoke.
+    // Volcano cone and smoke: two shaded faces, a lit rim and a glowing
+    // crater, so the cone reads as a mountain instead of a flat triangle.
     if (island.volcano) {
-      ctx.fillStyle = '#5d4038';
+      const apexY = p.y - hillH * 1.55;
+      const baseY = p.y - hillH * 0.2;
+      const half = rx * 0.5;
+      // Shadowed left face.
+      ctx.fillStyle = '#33231f';
       ctx.beginPath();
-      ctx.moveTo(p.x - rx * 0.5, p.y - hillH * 0.2);
-      ctx.lineTo(p.x, p.y - hillH * 1.55);
-      ctx.lineTo(p.x + rx * 0.5, p.y - hillH * 0.2);
+      ctx.moveTo(p.x - half, baseY);
+      ctx.lineTo(p.x, apexY);
+      ctx.lineTo(p.x, baseY);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = 'rgba(255, 240, 220, 0.75)';
-      for (let s = 0; s < 3; s += 1) {
-        const sy = p.y - hillH * (1.6 + s * 0.28) - ((view.time * 12 + s * 26) % 40);
+      // Sunlit right face.
+      ctx.fillStyle = '#8a3d20';
+      ctx.beginPath();
+      ctx.moveTo(p.x, apexY);
+      ctx.lineTo(p.x + half, baseY);
+      ctx.lineTo(p.x, baseY);
+      ctx.closePath();
+      ctx.fill();
+      // Bright rim along the sunlit edge.
+      ctx.strokeStyle = '#ff9a4d';
+      ctx.lineWidth = Math.max(1.5, 3 * p.s);
+      ctx.beginPath();
+      ctx.moveTo(p.x, apexY);
+      ctx.lineTo(p.x + half, baseY);
+      ctx.stroke();
+      // Glowing crater at the peak.
+      const glow = ctx.createRadialGradient(p.x, apexY, 1, p.x, apexY, 16 * p.s + 8);
+      glow.addColorStop(0, 'rgba(255, 140, 50, 0.95)');
+      glow.addColorStop(1, 'rgba(255, 140, 50, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(p.x, apexY, 16 * p.s + 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff7a2e';
+      ctx.beginPath();
+      ctx.ellipse(p.x, apexY, Math.max(3, 7 * p.s), Math.max(2, 3.5 * p.s), 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Smoke: grey-brown puffs drifting downwind off the crater.
+      for (let s = 0; s < 4; s += 1) {
+        const rise = ((view.time * 12 + s * 26) % 44);
+        const sy = apexY - rise * p.s - s * 8;
+        const sx = p.x + s * 10 - 10 + rise * 0.35 * p.s;
+        ctx.fillStyle = s % 2 ? 'rgba(154, 138, 128, 0.65)' : 'rgba(110, 92, 84, 0.7)';
         ctx.beginPath();
-        ctx.arc(p.x + s * 8 - 8, sy, 7 + s * 4, 0, Math.PI * 2);
+        ctx.arc(sx, sy, (8 + s * 4) * Math.max(0.6, p.s), 0, Math.PI * 2);
         ctx.fill();
       }
     }
