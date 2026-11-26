@@ -605,15 +605,25 @@ function drawRings(ctx, view) {
 }
 
 /** The island hopper (or the Seabird seaplane), seen from behind in chase view, in its livery. */
-function drawPlane(ctx, view) {
+/**
+ * The plane from behind (chase view). `opts` is optional: { x, y, scale,
+ * bank, flying } — the live chase view uses the defaults (centred, full
+ * size, the plane's own bank), while the title screen draws a smaller
+ * plane flying across the sky. A flying plane has its gear up.
+ */
+function drawPlane(ctx, view, opts) {
   const plane = view.plane;
   const liv = view.livery || LIVERIES[0];
   const sea = plane.aircraft === 'seabird';
-  const cx = VIEW_W / 2;
-  const cy = 668;
+  const cx = (opts && opts.x !== undefined) ? opts.x : VIEW_W / 2;
+  const cy = (opts && opts.y !== undefined) ? opts.y : 668;
+  const scale = (opts && opts.scale) || 1;
+  const bank = (opts && opts.bank !== undefined) ? opts.bank : plane.bank;
+  const flying = Boolean(opts && opts.flying);
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(rad(-plane.bank * 0.85));
+  ctx.scale(scale, scale);
+  ctx.rotate(rad(-bank * 0.85));
   // Prop blur disc.
   const spin = view.time * 34;
   ctx.fillStyle = 'rgba(230, 240, 255, 0.28)';
@@ -708,7 +718,7 @@ function drawPlane(ctx, view) {
     ctx.fillStyle = liv.tail;
     ctx.fillRect(-26, 30, 8, 12);
     ctx.fillRect(18, 30, 8, 12);
-  } else if (plane.gear) {
+  } else if (plane.gear && !flying) {
     ctx.fillStyle = '#20262e';
     ctx.beginPath();
     ctx.arc(-16, 40, 7, 0, Math.PI * 2);
@@ -1046,11 +1056,12 @@ function drawCockpit(ctx, view) {
   ctx.translate(0, -14);
   drawWorld(ctx, view);
   ctx.restore();
-  // Windshield posts.
+  // Windshield posts: thin side and top frame only. The centre post used
+  // to split the view into two panels and read as a split screen, so the
+  // windshield is one continuous pane now.
   ctx.fillStyle = '#0a0e14';
   ctx.fillRect(0, 0, 14, 486);
   ctx.fillRect(VIEW_W - 14, 0, 14, 486);
-  ctx.fillRect(636, 0, 8, 486);
   ctx.fillRect(0, 0, VIEW_W, 14);
   // Compass tape across the top of the panel (toggleable).
   if (showCompass) {
@@ -1386,7 +1397,9 @@ function bigButton(ctx, view, id, label, x, y, w, h) {
 }
 
 function drawTitle(ctx, view) {
-  ctx.fillStyle = 'rgba(8, 14, 26, 0.42)';
+  // Light scrim only: the world behind the menu is the postcard now, and
+  // the old 0.42 dimming turned the sea and sky almost black.
+  ctx.fillStyle = 'rgba(8, 14, 26, 0.15)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.textAlign = 'center';
   ctx.fillStyle = CREAM;
@@ -1397,7 +1410,10 @@ function drawTitle(ctx, view) {
   ctx.shadowBlur = 0;
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(8, 14, 26, 0.8)';
+  ctx.shadowBlur = 6;
   ctx.fillText('—  I S L A N D   H O P P E R  —', 640, 192);
+  ctx.shadowBlur = 0;
   // Mode toggle: fly a course, or explore in Free Flight.
   const mode = view.settings ? view.settings.mode : 'course';
   const modeBtns = [
@@ -1447,7 +1463,10 @@ function drawTitle(ctx, view) {
   // Aircraft picker: the Hopper prop plane or the Seabird seaplane.
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(8, 14, 26, 0.8)';
+  ctx.shadowBlur = 5;
   ctx.fillText('AIRCRAFT', 640, 420);
+  ctx.shadowBlur = 0;
   const acSelected = view.settings ? view.settings.aircraft : 'hopper';
   const aircrafts = [
     { id: 'hopper', label: '✈  HOPPER', sub: 'Prop plane · fast' },
@@ -1475,7 +1494,10 @@ function drawTitle(ctx, view) {
   // Livery picker: four paint jobs for either aircraft.
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(8, 14, 26, 0.8)';
+  ctx.shadowBlur = 5;
   ctx.fillText('LIVERY', 640, 516);
+  ctx.shadowBlur = 0;
   const livSelected = view.settings ? view.settings.livery : 'coral';
   for (let i = 0; i < LIVERIES.length; i += 1) {
     const liv = LIVERIES[i];
@@ -1495,8 +1517,10 @@ function drawTitle(ctx, view) {
   }
   bigButton(ctx, view, 'fly', '✈  FLY', 430, 600, 200, 60);
   bigButton(ctx, view, 'settings', '⚙ SETTINGS', 650, 600, 200, 60);
-  ctx.fillStyle = 'rgba(255, 243, 214, 0.85)';
+  ctx.fillStyle = 'rgba(255, 243, 214, 0.9)';
   ctx.font = '15px system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(8, 14, 26, 0.85)';
+  ctx.shadowBlur = 5;
   ctx.fillText('← → steer  ·  ↑ ↓ pitch  ·  Shift throttle  ·  G gear  ·  F flaps  ·  T/Y trim  ·  C camera  ·  P pause', 640, 700);
   ctx.fillText(
     mode === 'free'
@@ -1505,6 +1529,7 @@ function drawTitle(ctx, view) {
     640,
     728,
   );
+  ctx.shadowBlur = 0;
 }
 
 /** Pre-flight checklist: five items the pilot ticks off before engine start. */
@@ -1907,7 +1932,14 @@ export function drawGame(ctx, view) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
   if (view.screen === 'title') {
+    // No vignette on the title: it darkened the corners of the postcard.
+    const vg = view.vignette;
+    view.vignette = false;
     drawWorld(ctx, view);
+    view.vignette = vg;
+    // A plane flying across the bright sky, upper left, clear of the title
+    // text: the title scene used to show no aircraft at all.
+    drawPlane(ctx, view, { x: 190, y: 110, scale: 0.62, bank: 14, flying: true });
     drawTitle(ctx, view);
     return;
   }
