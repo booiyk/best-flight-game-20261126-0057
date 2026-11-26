@@ -42,12 +42,12 @@ export const WEATHERS = {
   golden: {
     label: 'Clear', sun: true, rain: false,
     sky: ['#2e3a6e', '#7a5a8c', '#e8825a', '#ffc978'],
-    cloud: '#ffe9d2', sea: ['#2fa8a0', '#17708a', '#0b3d5c'],
+    cloud: '#ffe9d2', sea: ['#2fa8a0', '#17708a', '#11496e'],
   },
   sunset: {
     label: 'Sunset', sun: true, rain: false,
     sky: ['#241a4d', '#6d3a72', '#d95f4b', '#ff9e5e'],
-    cloud: '#ffd9c2', sea: ['#2a8a94', '#155e78', '#0a3450'],
+    cloud: '#ffd9c2', sea: ['#2a8a94', '#155e78', '#0f4568'],
   },
   storm: {
     label: 'Storm', sun: false, rain: true,

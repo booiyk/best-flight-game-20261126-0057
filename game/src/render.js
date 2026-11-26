@@ -123,9 +123,9 @@ function drawSea(ctx, view) {
   ctx.fillRect(0, view.horizonY, VIEW_W, VIEW_H - view.horizonY);
   // Sun glitter: short bright dashes on the water under the sun.
   if (view.flight.course.weather.sun) {
-    ctx.strokeStyle = 'rgba(255, 220, 150, 0.5)';
+    ctx.strokeStyle = 'rgba(255, 220, 150, 0.6)';
     ctx.lineWidth = 2;
-    const dashes = view.quality === 'high' ? 80 : view.quality === 'low' ? 0 : 46;
+    const dashes = view.quality === 'high' ? 100 : view.quality === 'low' ? 0 : 70;
     for (let i = 0; i < dashes; i += 1) {
       const hx = hash(i);
       const hy = hash(i + 100);
@@ -142,9 +142,9 @@ function drawSea(ctx, view) {
     ctx.globalAlpha = 1;
   }
   // Slow wave lines.
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.lineWidth = 1;
-  const waves = view.quality === 'high' ? 10 : view.quality === 'low' ? 4 : 7;
+  const waves = view.quality === 'high' ? 12 : view.quality === 'low' ? 4 : 9;
   for (let i = 0; i < waves; i += 1) {
     const y = view.horizonY + 40 + i * 62 + ((view.time * 6) % 62);
     ctx.beginPath();
@@ -195,11 +195,14 @@ function drawIslands(ctx, view) {
     const rx = island.rx * p.s;
     const hillH = island.h * p.s;
     ctx.globalAlpha = fade;
-    // Sand beach ring.
+    // Sand beach ring, with a bright rim so the shoreline reads.
     ctx.fillStyle = isAsh ? '#e0bd85' : '#f2d8a0';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y, rx, Math.max(3, rx * 0.24), 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 244, 214, 0.85)';
+    ctx.lineWidth = Math.max(1.5, 2.5 * p.s);
+    ctx.stroke();
     // Green hill: deeper, richer green under ash so land, sea and sky
     // stay three distinct bands instead of one mint wash.
     const g = ctx.createLinearGradient(p.x, p.y - hillH, p.x, p.y);
@@ -214,6 +217,17 @@ function drawIslands(ctx, view) {
     ctx.beginPath();
     ctx.ellipse(p.x, p.y - hillH * 0.28, rx * 0.86, hillH, 0, Math.PI, 0);
     ctx.fill();
+    // Shaded face: a darker crescent on the hill's left side, clipped to
+    // the mound, so the island reads as a rounded hill, not a flat blob.
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y - hillH * 0.28, rx * 0.86, hillH, 0, Math.PI, 0);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(8, 40, 20, 0.30)';
+    ctx.beginPath();
+    ctx.ellipse(p.x - rx * 0.48, p.y - hillH * 0.12, rx * 0.55, hillH * 0.9, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.restore();
     // Volcano cone and smoke: two shaded faces, a lit rim and a glowing
     // crater, so the cone reads as a mountain instead of a flat triangle.
     if (island.volcano) {
@@ -286,20 +300,30 @@ function drawIslands(ctx, view) {
       ctx.closePath();
       ctx.fill();
     }
-    // Palm trees on near islands.
+    // Palm trees on near islands, trunks of varied height, plus dark
+    // bush dots so the vegetation reads as more than a few bare sticks.
     if (p.s > 0.45) {
+      ctx.fillStyle = 'rgba(20, 70, 34, 0.85)';
+      for (let b = 0; b < 4; b += 1) {
+        const bx = p.x + (hash(island.z + b * 31) - 0.5) * rx * 1.2;
+        const by = p.y - hillH * (0.25 + hash(island.z + b * 47) * 0.55);
+        ctx.beginPath();
+        ctx.arc(bx, by, (3 + hash(island.z + b * 17) * 3) * p.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.strokeStyle = '#1d4d2a';
       ctx.lineWidth = Math.max(1.5, 2.5 * p.s);
       for (let t = 0; t < island.palms; t += 1) {
         const px = p.x + (hash(island.z + t * 7) - 0.5) * rx * 1.3;
         const py = p.y - hillH * (0.35 + hash(island.z + t * 13) * 0.5);
+        const trunk = (10 + hash(island.z + t * 23) * 6) * p.s;
         ctx.beginPath();
         ctx.moveTo(px, py);
-        ctx.lineTo(px, py - 12 * p.s);
-        ctx.moveTo(px, py - 12 * p.s);
-        ctx.lineTo(px - 8 * p.s, py - 16 * p.s);
-        ctx.moveTo(px, py - 12 * p.s);
-        ctx.lineTo(px + 8 * p.s, py - 16 * p.s);
+        ctx.lineTo(px, py - trunk);
+        ctx.moveTo(px, py - trunk);
+        ctx.lineTo(px - 8 * p.s, py - trunk - 4 * p.s);
+        ctx.moveTo(px, py - trunk);
+        ctx.lineTo(px + 8 * p.s, py - trunk - 4 * p.s);
         ctx.stroke();
       }
     }
@@ -449,7 +473,11 @@ function drawAirport(ctx, view) {
 function drawAirportAt(ctx, view, airport, main) {
   const p = project(view, airport.x - 120, 0, airport.z0 + 160);
   if (!p || p.dz > 2600 || p.s < 0.12) return;
-  const s = Math.max(0.2, p.s);
+  // Cap the draw scale: on the title screen the plane sits ~160 m from
+  // the home field, so uncapped perspective made the hangar a screen-
+  // filling grey blob behind the menu. 1.5 keeps the buildings in frame
+  // at a believable size; in flight (dz > 550 m) the cap never binds.
+  const s = clamp(Math.max(0.2, p.s), 0.2, 1.5);
   if (main) {
     // Control tower.
     ctx.fillStyle = '#8b95a3';
@@ -514,7 +542,9 @@ function drawWindsock(ctx, view) {
   const ws = view.flight.course.windsock;
   const p = project(view, ws.x, 0, ws.z);
   if (!p || p.dz > 3000 || p.s < 0.12) return;
-  const s = Math.max(0.25, p.s);
+  // Cap the draw scale: the sock stands ~140 m ahead of the title camera,
+  // so uncapped perspective made it a giant orange sticker in the corner.
+  const s = clamp(Math.max(0.25, p.s), 0.25, 1.2);
   const wind = view.flight.wind || 0;
   const droop = clamp(1 - Math.abs(wind) / 14, 0.25, 1);
   const dir = wind >= 0 ? 1 : -1;
@@ -612,37 +642,51 @@ function drawRunway(ctx, view, strip, label) {
 
 function drawRings(ctx, view) {
   const rings = view.flight.course.rings;
-  let nextSeen = false;
+  // The next ring is the nearest one not yet passed or missed. (The draw
+  // loop runs far-to-near for painter's order, so "next" has to be found
+  // first — it used to land on the farthest visible ring instead.)
+  let nextIndex = -1;
+  for (let i = 0; i < rings.length; i += 1) {
+    if (!rings[i].passed && !rings[i].missed) { nextIndex = i; break; }
+  }
   for (let i = rings.length - 1; i >= 0; i -= 1) {
     const ring = rings[i];
     if (ring.passed) continue;
     const p = project(view, ring.x, ring.y, ring.z);
     if (!p || p.dz > 5200) continue;
-    const isNext = !nextSeen && !ring.missed;
-    if (!ring.missed) nextSeen = true;
+    const isNext = i === nextIndex;
     const pulse = isNext ? 1 + 0.07 * Math.sin(view.time * 4) : 1;
     const r = Math.max(3, ring.r * p.s * pulse);
-    const glow = ctx.createRadialGradient(p.x, p.y, r * 0.4, p.x, p.y, r * 2.1);
-    const col = ring.missed ? '150, 150, 150' : isNext ? '255, 201, 60' : '55, 224, 200';
-    glow.addColorStop(0, `rgba(${col}, 0.5)`);
-    glow.addColorStop(1, `rgba(${col}, 0)`);
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r * 2.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = Math.max(2.5, 7 * p.s);
+    // A ring a few metres ahead projects to a circle thousands of pixels
+    // wide. Its glow disc (radius 2.1r) used to flood the whole frame
+    // teal or gold every time the plane crossed a ring plane — the
+    // Seabird play shot came out a flat mint wash for exactly this
+    // reason. Past a few hundred pixels the glow and the giant label
+    // are skipped, and the stroke widths are capped, so a near ring
+    // reads as a big arc instead of a screen-wide wash.
+    if (r <= 320) {
+      const glow = ctx.createRadialGradient(p.x, p.y, r * 0.4, p.x, p.y, r * 2.1);
+      const col = ring.missed ? '150, 150, 150' : isNext ? '255, 201, 60' : '55, 224, 200';
+      glow.addColorStop(0, `rgba(${col}, 0.5)`);
+      glow.addColorStop(1, `rgba(${col}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineWidth = Math.min(Math.max(2.5, 7 * p.s), 24);
     ctx.strokeStyle = isNext ? '#ffc93c' : ring.missed ? '#9aa3ad' : '#37e0c8';
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.lineWidth = Math.max(1, 2.5 * p.s);
+    ctx.lineWidth = Math.min(Math.max(1, 2.5 * p.s), 8);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.beginPath();
     ctx.arc(p.x, p.y, r * 0.72, -0.6, 1.1);
     ctx.stroke();
     if (isNext && r > 26) {
       ctx.fillStyle = '#fff3d6';
-      ctx.font = `bold ${Math.max(12, Math.round(r * 0.34))}px system-ui, sans-serif`;
+      ctx.font = `bold ${Math.min(64, Math.max(12, Math.round(r * 0.34)))}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`RING ${i + 1}`, p.x, p.y);
@@ -811,7 +855,10 @@ function drawWorld(ctx, view) {
   }
   drawPAPI(ctx, view);
   drawWindsock(ctx, view);
-  drawRings(ctx, view);
+  // No rings on the title screen: the gold "next" ring and its RING label
+  // sat right behind the CORAL RUN logo and read as a smudge on the
+  // title. The world behind the menu still shows islands, sea and sky.
+  if (view.screen !== 'title') drawRings(ctx, view);
   drawRain(ctx, view);
   ctx.restore();
   // Vignette: rasterised once into an offscreen layer, so every frame
@@ -1392,19 +1439,21 @@ function drawCockpit(ctx, view) {
   ctx.fillStyle = plane.gear ? GREEN : '#ff9d5c';
   ctx.font = 'bold 14px system-ui, sans-serif';
   ctx.fillText(plane.gear ? '● ● ●  GEAR DOWN' : '○ ○ ○  GEAR UP', colX, 776);
-  // Warning lights.
+  // Warning lights: drawn ABOVE the fuel column (y 544), never at y 762 —
+  // the on-screen button row spans y 716–756 and the WIND text used to
+  // touch the CHASE button's lower edge.
   if (flight.gearWarn) {
     ctx.globalAlpha = 0.55 + 0.45 * Math.sin(view.time * 8);
     ctx.fillStyle = '#ffb020';
     ctx.font = 'bold 16px system-ui, sans-serif';
-    ctx.fillText('⚠ GEAR', colX, 762);
+    ctx.fillText('⚠ GEAR', colX, 544);
     ctx.globalAlpha = 1;
   } else if (flight.windEnabled && Math.abs(flight.wind) > 0.5) {
     ctx.fillStyle = '#9fd8ff';
     ctx.font = 'bold 14px system-ui, sans-serif';
     const dir = flight.wind > 0 ? '→' : '←';
     const wSpeed = Math.round(Math.abs(flight.wind) * (metric ? 3.6 : 1.94));
-    ctx.fillText(`WIND ${dir} ${wSpeed} ${metric ? 'km/h' : 'kt'}`, colX, 762);
+    ctx.fillText(`WIND ${dir} ${wSpeed} ${metric ? 'km/h' : 'kt'}`, colX, 544);
   }
   // Score readouts, one line above the dials.
   ctx.textAlign = 'center';
@@ -1446,7 +1495,7 @@ function bigButton(ctx, view, id, label, x, y, w, h) {
 function drawTitle(ctx, view) {
   // Light scrim only: the world behind the menu is the postcard now, and
   // the old 0.42 dimming turned the sea and sky almost black.
-  ctx.fillStyle = 'rgba(8, 14, 26, 0.15)';
+  ctx.fillStyle = 'rgba(8, 14, 26, 0.08)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.textAlign = 'center';
   ctx.fillStyle = CREAM;
