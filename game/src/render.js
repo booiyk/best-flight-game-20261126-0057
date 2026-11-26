@@ -269,15 +269,32 @@ function drawIslands(ctx, view) {
       ctx.beginPath();
       ctx.ellipse(p.x, apexY, Math.max(3, 7 * p.s), Math.max(2, 3.5 * p.s), 0, 0, Math.PI * 2);
       ctx.fill();
-      // Smoke: grey-brown puffs drifting downwind off the crater.
-      for (let s = 0; s < 4; s += 1) {
-        const rise = ((view.time * 12 + s * 26) % 44);
-        const sy = apexY - rise * p.s - s * 8;
-        const sx = p.x + s * 10 - 10 + rise * 0.35 * p.s;
-        ctx.fillStyle = s % 2 ? 'rgba(154, 138, 128, 0.65)' : 'rgba(110, 92, 84, 0.7)';
-        ctx.beginPath();
-        ctx.arc(sx, sy, (8 + s * 4) * Math.max(0.6, p.s), 0, Math.PI * 2);
-        ctx.fill();
+      // Smoke: a wispy plume, not stacked bubbles — each puff is a
+      // cluster of soft-edged blobs that grows, thins and drifts
+      // downwind as it rises off the crater.
+      for (let s = 0; s < 6; s += 1) {
+        const cycle = 56;
+        const rise = ((view.time * 10 + s * 19) % cycle);
+        const t = rise / cycle; // 0 at the crater, 1 when dispersed
+        const px = p.x + (rise * 0.9 + s * 4 - 8) * p.s + Math.sin(view.time * 0.7 + s * 2.1) * 4 * p.s;
+        const py = apexY - rise * p.s * 1.7;
+        const r = (9 + t * 20) * Math.max(0.6, p.s);
+        const alpha = 0.8 * (1 - t * 0.5) * (s % 2 ? 0.9 : 1);
+        const tone = s % 2 ? '154, 138, 128' : '110, 92, 84';
+        for (let b = 0; b < 3; b += 1) {
+          const jx = (hash(island.z + s * 13 + b * 7) - 0.5) * r * 1.1;
+          const jy = (hash(island.z + s * 29 + b * 11) - 0.5) * r * 0.7;
+          const bx = px + jx;
+          const by = py + jy;
+          const br = r * (0.55 + hash(island.z + s * 5 + b * 3) * 0.4);
+          const g2 = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+          g2.addColorStop(0, `rgba(${tone}, ${alpha.toFixed(3)})`);
+          g2.addColorStop(1, `rgba(${tone}, 0)`);
+          ctx.fillStyle = g2;
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
     // Snow-capped mountain peak (Sunset Ridge).
@@ -772,14 +789,31 @@ function drawPlane(ctx, view, opts) {
   ctx.quadraticCurveTo(-30, -10, -24, -62);
   ctx.closePath();
   ctx.fill();
-  // Canopy.
-  ctx.fillStyle = '#12303f';
+  // Canopy: a wide, low windshield, not a round eye — tinted glass with
+  // a sky reflection at the top, a dark base, and a livery frame with a
+  // centre mullion, so it reads as two panes of glass, not one lens.
+  const glass = ctx.createLinearGradient(0, -56, 0, -38);
+  glass.addColorStop(0, '#bfe3ee');
+  glass.addColorStop(0.45, '#3d6b7d');
+  glass.addColorStop(1, '#12303f');
+  ctx.fillStyle = glass;
   ctx.beginPath();
-  ctx.ellipse(0, -46, 15, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, -47, 19, 8, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+  ctx.strokeStyle = liv.tail;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.ellipse(-5, -50, 5, 4, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(0, -47, 19, 8, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = liv.tail;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -55);
+  ctx.lineTo(0, -39);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(-7, -52, 7, 2.5, -0.25, 0, Math.PI * 2);
   ctx.fill();
   // Tail fin.
   ctx.fillStyle = liv.tail;
@@ -801,14 +835,41 @@ function drawPlane(ctx, view, opts) {
   }
   // Gear: wheels on the Hopper, twin floats on the Seabird (always down).
   if (sea) {
-    ctx.fillStyle = '#c8ccd2';
+    // Struts from the fuselage down to the floats.
+    ctx.strokeStyle = liv.tail;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.ellipse(-22, 44, 8, 16, 0, 0, Math.PI * 2);
-    ctx.ellipse(22, 44, 8, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = liv.tail;
-    ctx.fillRect(-26, 30, 8, 12);
-    ctx.fillRect(18, 30, 8, 12);
+    ctx.moveTo(-14, 28);
+    ctx.lineTo(-22, 36);
+    ctx.moveTo(14, 28);
+    ctx.lineTo(22, 36);
+    ctx.stroke();
+    // Twin floats: tapered with a pointed bow at the bottom, coloured in
+    // the livery (not plain white pills), with a dark keel line.
+    for (const fx of [-22, 22]) {
+      const fg = ctx.createLinearGradient(fx - 7, 34, fx + 7, 34);
+      fg.addColorStop(0, liv.bodyLow);
+      fg.addColorStop(0.5, liv.body);
+      fg.addColorStop(1, liv.bodyLow);
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(fx - 7, 34);
+      ctx.lineTo(fx + 7, 34);
+      ctx.quadraticCurveTo(fx + 8, 48, fx + 3, 56);
+      ctx.quadraticCurveTo(fx, 61, fx - 3, 56);
+      ctx.quadraticCurveTo(fx - 8, 48, fx - 7, 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(fx, 38);
+      ctx.lineTo(fx, 57);
+      ctx.stroke();
+    }
   } else if (plane.gear && !flying) {
     ctx.fillStyle = '#20262e';
     ctx.beginPath();
