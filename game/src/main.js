@@ -18,6 +18,7 @@ const params = new URLSearchParams(window.location.search);
 const seed = Number(params.get('seed') || 1) || 1;
 const shotName = params.get('shot');
 const shotCourse = params.get('course') || undefined;
+const shotAircraft = params.get('aircraft') || undefined;
 const startCamera = params.get('camera') === 'cockpit' ? 'cockpit' : 'chase';
 
 const settings = loadSettings();
@@ -53,17 +54,24 @@ let atc = [];
 let engineOff = false;
 let autoPilot = false;
 let prevGearWarn = false;
+let landmarkFlash = 0;
+let landmarkLabel = '';
 
 function makeFlight() {
   const course = buildCourse(seed, settings.course);
-  flight = createFlight(course, { difficulty: settings.difficulty, windEnabled: settings.wind });
-  best = bests[settings.course] || 0;
+  flight = createFlight(course, {
+    difficulty: settings.difficulty,
+    windEnabled: settings.wind,
+    aircraft: settings.aircraft,
+    mode: settings.mode,
+  });
+  best = bests[settings.mode === 'free' ? 'free' : settings.course] || 0;
   return flight;
 }
 makeFlight();
 
 if (shotName) {
-  shotView = stageShot(shotName, seed, shotCourse);
+  shotView = stageShot(shotName, seed, shotCourse, shotAircraft);
   flight = shotView.flight;
   screen = shotView.screen;
   camera = shotView.camera;
@@ -90,11 +98,13 @@ function atcForStage(stage) {
   else if (stage === 'descent') pushAtc(`APP: Coral 27, descend and maintain 1500, expect runway ${c.endRunway.number}`);
   else if (stage === 'approach') pushAtc(`TWR: Coral 27, cleared to land runway ${c.endRunway.number}`);
   else if (stage === 'landed') pushAtc(`TWR: Coral 27, welcome to ${c.endAirport}, taxi to parking`);
+  else if (stage === 'finished') pushAtc('Coral 27: end of chart — flight logged, well flown');
   else if (stage === 'crashed') pushAtc('TWR: Coral 27, report your status — rescue is rolling');
 }
 
 /** Back to the checklist for a fresh flight on the selected course. */
 function startFlight() {
+  shotView = null; // leaving a staged ?shot= scene: the flight runs live now.
   makeFlight();
   screen = 'checklist';
   camera = settings.defaultCamera;
@@ -109,11 +119,19 @@ function startFlight() {
 }
 
 /** Test hook flight: engine running, lined up on the runway, no checklist. */
-function quickStart(courseId) {
+function quickStart(courseId, opts) {
+  shotView = null; // a test-hook start always runs live, even from a ?shot= page.
   if (courseId) settings.course = courseId;
+  const o = opts || {};
   const course = buildCourse(seed, settings.course);
-  flight = createFlight(course, { difficulty: settings.difficulty, windEnabled: settings.wind, skipProcedures: true });
-  best = bests[settings.course] || 0;
+  flight = createFlight(course, {
+    difficulty: settings.difficulty,
+    windEnabled: settings.wind,
+    skipProcedures: true,
+    aircraft: o.aircraft || settings.aircraft,
+    mode: o.mode || settings.mode,
+  });
+  best = bests[flight.mode === 'free' ? 'free' : settings.course] || 0;
   screen = 'play';
   camera = settings.defaultCamera;
   ringFlash = 0;
@@ -124,7 +142,22 @@ function quickStart(courseId) {
   announce('Flying. Steer with the arrow keys, throttle with Shift.');
 }
 
+/** End a Free Flight from the pause menu: log it as a completed flight. */
+function endFreeFlight() {
+  flight.phase = 'finished';
+  flight.stage = 'finished';
+  screen = 'win';
+  best = saveBest('free', flight.score);
+  bests = loadBests();
+  sound.thud();
+  announce(`Free flight logged. ${flight.landings} landings, ${flight.landmarksVisited.length} landmarks, score ${flight.score}.`);
+}
+
 function toggleGear() {
+  if (flight.aircraft === 'seabird') {
+    announce('The Seabird has floats, not wheels.');
+    return;
+  }
   flight.plane.gear = !flight.plane.gear;
   sound.click();
   announce(flight.plane.gear ? 'Gear down.' : 'Gear up.');
@@ -243,6 +276,23 @@ function handleEvents(events) {
       bests = loadBests();
       sound.thud();
       announce(`Landed. Mission complete. Score ${flight.score}.`);
+    } else if (event === 'finished') {
+      screen = 'win';
+      best = saveBest('free', flight.score);
+      bests = loadBests();
+      announce(`End of chart. Free flight logged. Score ${flight.score}.`);
+    } else if (event === 'refuel') {
+      pushAtc('GND: Coral 27, tanks full — have a good flight');
+      announce('Refuelled. Tanks full.');
+    } else if (event === 'waterland') {
+      sound.thud();
+      announce(`Water landing. Score ${flight.score}.`);
+    } else if (event.startsWith('landmark:')) {
+      const lm = flight.course.landmarks.find((m) => m.id === event.slice(9));
+      landmarkLabel = lm ? lm.label : 'Landmark';
+      landmarkFlash = 1;
+      sound.chime();
+      announce(`Landmark: ${landmarkLabel}. Score ${flight.score}.`);
     } else if (event === 'crashed' || event === 'splash') {
       screen = 'over';
       bests = loadBests();
@@ -331,9 +381,25 @@ function handleClicks() {
     return b ? clickedIn(clicks, b) : false;
   };
   if (screen === 'title') {
-    for (const id of ['hopper', 'ridge', 'storm']) {
+    if (hit('mode:course') || hit('mode:free')) {
+      settings.mode = hit('mode:free') ? 'free' : 'course';
+      saveSettings(settings);
+      makeFlight();
+      sound.click();
+      return;
+    }
+    for (const id of ['hopper', 'ridge', 'storm', 'night', 'volcano']) {
       if (hit(`course:${id}`)) {
         settings.course = id;
+        saveSettings(settings);
+        makeFlight();
+        sound.click();
+        return;
+      }
+    }
+    for (const id of ['hopper', 'seabird']) {
+      if (hit(`aircraft:${id}`)) {
+        settings.aircraft = id;
         saveSettings(settings);
         makeFlight();
         sound.click();
@@ -385,6 +451,7 @@ function handleClicks() {
     if (hit('resume')) togglePause();
     else if (hit('restart')) startFlight();
     else if (hit('pauseSettings')) openSettings('pause');
+    else if (hit('endFlight') && flight.mode === 'free') endFreeFlight();
     else if (hit('quit')) {
       screen = 'title';
       makeFlight();
@@ -417,6 +484,7 @@ function frame(now) {
   last = now;
   if (!shotView) time += dt;
   ringFlash = Math.max(0, ringFlash - dt * 1.4);
+  landmarkFlash = Math.max(0, landmarkFlash - dt * 0.5);
   shake = Math.max(0, shake - dt * 1.8);
   if (engineOff) flight.plane.rpm = Math.max(0, flight.plane.rpm - 300 * dt);
 
@@ -476,6 +544,8 @@ function frame(now) {
     bests,
     muted,
     ringFlash,
+    landmarkFlash,
+    landmarkLabel,
     shake: settings.shake ? shake : 0,
     mouse: input.mouse,
     buttons: currentButtons,
@@ -538,6 +608,12 @@ window.__coral = {
   get courseId() {
     return settings.course;
   },
+  get mode() {
+    return settings.mode;
+  },
+  get aircraft() {
+    return settings.aircraft;
+  },
   get atc() {
     return atc;
   },
@@ -548,6 +624,17 @@ window.__coral = {
     saveSettings(settings);
     makeFlight();
   },
+  setMode(mode) {
+    settings.mode = mode === 'free' ? 'free' : 'course';
+    saveSettings(settings);
+    makeFlight();
+  },
+  setAircraft(id) {
+    settings.aircraft = id === 'seabird' ? 'seabird' : 'hopper';
+    saveSettings(settings);
+    makeFlight();
+  },
+  endFreeFlight,
   setLivery(id) {
     settings.livery = id;
     saveSettings(settings);

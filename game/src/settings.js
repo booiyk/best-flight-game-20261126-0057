@@ -78,6 +78,8 @@ export function defaultSettings() {
     units: 'imperial',
     course: 'hopper',
     livery: 'coral',
+    mode: 'course',
+    aircraft: 'hopper',
   };
 }
 
@@ -119,8 +121,10 @@ export function loadSettings() {
     out.hudFuel = saved.hudFuel !== false;
     out.hudCompass = saved.hudCompass !== false;
     out.units = saved.units === 'metric' ? 'metric' : 'imperial';
-    out.course = ['hopper', 'ridge', 'storm'].includes(saved.course) ? saved.course : out.course;
+    out.course = ['hopper', 'ridge', 'storm', 'night', 'volcano'].includes(saved.course) ? saved.course : out.course;
     out.livery = LIVERIES.some((l) => l.id === saved.livery) ? saved.livery : out.livery;
+    out.mode = saved.mode === 'free' ? 'free' : 'course';
+    out.aircraft = saved.aircraft === 'seabird' ? 'seabird' : 'hopper';
   } catch (err) {
     // A corrupt store falls back to defaults; the next save repairs it.
   }

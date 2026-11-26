@@ -3,7 +3,7 @@
 // a simple autopilot, so the frame is what a real flight looks like and the
 // same seed always gives the same frame.
 import { buildCourse, terrainHeight } from './course.js';
-import { createFlight, stepFlight, VR, VFE } from './flight.js';
+import { createFlight, stepFlight, vSpeeds } from './flight.js';
 import { clamp } from './rng.js';
 
 const STEP = 1 / 30;
@@ -39,16 +39,17 @@ function flyFor(flight, seconds, pilot) {
 /** Autopilot for the cruise: chase rings, then line up for the runway. */
 export function cruisePilot(flight) {
   const plane = flight.plane;
+  const speeds = vSpeeds(plane.flaps, plane.aircraft);
   const ring = nextRing(flight);
   const endZ = flight.course.endRunway.z0;
   if (plane.ground) {
     // Hold the nose down until rotation speed, then rotate.
-    return { steer: 0, pitch: plane.speed >= VR ? 1 : 0, throttle: 0.45 };
+    return { steer: 0, pitch: plane.speed >= speeds.vr ? 1 : 0, throttle: 0.45 };
   }
   // Flaps come out in stages as the speed bleeds off on the approach.
-  if (plane.z > endZ - 600 && plane.speed < VFE) plane.flaps = 3;
-  else if (plane.z > endZ - 1000 && plane.speed < VFE) plane.flaps = 2;
-  else if (plane.z > endZ - 1500 && plane.speed < VFE) plane.flaps = 1;
+  if (plane.z > endZ - 600 && plane.speed < speeds.vfe) plane.flaps = 3;
+  else if (plane.z > endZ - 1000 && plane.speed < speeds.vfe) plane.flaps = 2;
+  else if (plane.z > endZ - 1500 && plane.speed < speeds.vfe) plane.flaps = 1;
   // Glide path down to the runway threshold: 4 m at the threshold, rising
   // 12 cm per metre back along the course.
   const glideY = clamp(4 + (endZ - 200 - plane.z) * 0.12, 4, 400);
@@ -107,12 +108,13 @@ export function cruisePilot(flight) {
 /**
  * Stage the named scene and return the view to draw: the flight, the screen
  * and the camera. Names: start, play, cockpit, end; anything else is start.
- * `courseId` picks the course (default Island Hopper).
+ * `courseId` picks the course (default Island Hopper), `aircraftId` picks
+ * the aircraft (default the Hopper).
  */
-export function stageShot(name, seed, courseId) {
+export function stageShot(name, seed, courseId, aircraftId) {
   const course = buildCourse(seed, courseId);
   // Staged scenes skip the checklist and taxi: engine running, on runway.
-  const flight = createFlight(course, { skipProcedures: true });
+  const flight = createFlight(course, { skipProcedures: true, aircraft: aircraftId });
   if (name === 'play') {
     flyFor(flight, 26, cruisePilot);
     return { flight, screen: 'play', camera: 'chase', time: 26 };

@@ -66,6 +66,37 @@ function drawSky(ctx, view) {
   g.addColorStop(1, sky[3]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, VIEW_W, view.horizonY + 40);
+  // Night: stars prick the dark sky.
+  if (view.flight.course.weather.stars) {
+    ctx.fillStyle = '#e8f0ff';
+    for (let i = 0; i < 110; i += 1) {
+      const x = hash(i * 3.1) * VIEW_W;
+      const y = hash(i * 7.7) * (view.horizonY - 30);
+      const a = 0.25 + hash(i * 13.3) * 0.6;
+      ctx.globalAlpha = a;
+      ctx.fillRect(x, y, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Night: a low moon, right of centre, with a pale glow.
+  if (view.flight.course.weather.moon) {
+    const moonX = 900;
+    const moonY = view.horizonY - 160;
+    const glow = ctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 140);
+    glow.addColorStop(0, 'rgba(220, 232, 255, 0.5)');
+    glow.addColorStop(1, 'rgba(220, 232, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(moonX - 150, moonY - 150, 300, 300);
+    ctx.fillStyle = '#e8eefc';
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(180, 195, 220, 0.8)';
+    ctx.beginPath();
+    ctx.arc(moonX - 10, moonY - 6, 6, 0, Math.PI * 2);
+    ctx.arc(moonX + 8, moonY + 10, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Low sun, right of centre, with a warm glow (clear weather only).
   if (!view.flight.course.weather.sun) return;
   const sunX = 820 + view.plane.x * 0.02;
@@ -298,19 +329,89 @@ function drawRain(ctx, view) {
   }
 }
 
-/** The departure airport beside the start runway: terminal, tower, hangar. */
+/** A suspension bridge across the channel and the coastal town. */
+function drawLandmarks(ctx, view) {
+  const course = view.flight.course;
+  const bridge = course.landmarks.find((m) => m.id === 'bridge');
+  if (bridge) {
+    const left = project(view, -280, 8, bridge.z);
+    const right = project(view, 280, 8, bridge.z);
+    if (left && right && left.dz < 5200 && left.dz > 20) {
+      const s = Math.max(0.2, left.s);
+      // Deck.
+      ctx.strokeStyle = '#8b95a3';
+      ctx.lineWidth = Math.max(2, 8 * s);
+      ctx.beginPath();
+      ctx.moveTo(left.x, left.y);
+      ctx.lineTo(right.x, right.y);
+      ctx.stroke();
+      // Towers and cables.
+      for (const tx of [-140, 140]) {
+        const top = project(view, tx, 70, bridge.z);
+        const base = project(view, tx, 8, bridge.z);
+        if (!top || !base) continue;
+        ctx.strokeStyle = '#5d6b7a';
+        ctx.lineWidth = Math.max(2, 5 * s);
+        ctx.beginPath();
+        ctx.moveTo(base.x, base.y);
+        ctx.lineTo(top.x, top.y);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 243, 214, 0.7)';
+        ctx.lineWidth = Math.max(1, 1.5 * s);
+        ctx.beginPath();
+        ctx.moveTo(left.x, left.y);
+        ctx.quadraticCurveTo(top.x, top.y + 30 * s, right.x, right.y);
+        ctx.stroke();
+      }
+    }
+  }
+  // Coastal town: a cluster of small houses on its island.
+  const town = course.landmarks.find((m) => m.id === 'town');
+  if (town) {
+    const p = project(view, town.x, 0, town.z);
+    if (p && p.dz < 4200 && p.s > 0.3) {
+      const s = Math.max(0.3, p.s);
+      for (let i = 0; i < 7; i += 1) {
+        const hx = p.x + (hash(town.z + i * 11) - 0.5) * 190 * s;
+        const hy = p.y - hash(town.z + i * 17) * 26 * s;
+        const w = 14 * s;
+        const h = 12 * s;
+        ctx.fillStyle = i % 2 ? '#f2e8d5' : '#e8d9b0';
+        ctx.fillRect(hx - w / 2, hy - h, w, h);
+        ctx.fillStyle = i % 3 ? '#c94f43' : '#8a6b46';
+        ctx.beginPath();
+        ctx.moveTo(hx - w / 2 - 2, hy - h);
+        ctx.lineTo(hx, hy - h - 8 * s);
+        ctx.lineTo(hx + w / 2 + 2, hy - h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+}
+
+/** Every airport on the course: a tower and terminal at the home field,
+ *  a small terminal at the others, each beside its runway. */
 function drawAirport(ctx, view) {
-  const strip = view.flight.course.startRunway;
-  const p = project(view, -120, 0, 160);
+  const airports = view.flight.course.airports;
+  for (let i = 0; i < airports.length; i += 1) {
+    drawAirportAt(ctx, view, airports[i], i === 0);
+  }
+}
+
+function drawAirportAt(ctx, view, airport, main) {
+  const p = project(view, airport.x - 120, 0, airport.z0 + 160);
   if (!p || p.dz > 2600 || p.s < 0.12) return;
   const s = Math.max(0.2, p.s);
-  // Control tower.
-  ctx.fillStyle = '#8b95a3';
-  ctx.fillRect(p.x - 190 * s, p.y - 130 * s, 22 * s, 130 * s);
-  ctx.fillStyle = '#2e3a6e';
-  ctx.fillRect(p.x - 196 * s, p.y - 152 * s, 34 * s, 24 * s);
-  ctx.fillStyle = '#ffd27a';
-  ctx.fillRect(p.x - 192 * s, p.y - 146 * s, 26 * s, 12 * s);
+  if (main) {
+    // Control tower.
+    ctx.fillStyle = '#8b95a3';
+    ctx.fillRect(p.x - 190 * s, p.y - 130 * s, 22 * s, 130 * s);
+    ctx.fillStyle = '#2e3a6e';
+    ctx.fillRect(p.x - 196 * s, p.y - 152 * s, 34 * s, 24 * s);
+    ctx.fillStyle = '#ffd27a';
+    ctx.fillRect(p.x - 192 * s, p.y - 146 * s, 26 * s, 12 * s);
+  }
   // Terminal block with a lit roofline.
   ctx.fillStyle = '#aab4c0';
   ctx.fillRect(p.x - 150 * s, p.y - 62 * s, 130 * s, 62 * s);
@@ -318,17 +419,19 @@ function drawAirport(ctx, view) {
   ctx.fillRect(p.x - 150 * s, p.y - 62 * s, 130 * s, 8 * s);
   ctx.fillStyle = '#2e3a6e';
   for (let w = 0; w < 5; w += 1) ctx.fillRect(p.x - 140 * s + w * 26 * s, p.y - 46 * s, 14 * s, 20 * s);
-  // Hangar.
-  ctx.fillStyle = '#7c8794';
-  ctx.beginPath();
-  ctx.moveTo(p.x + 10 * s, p.y);
-  ctx.lineTo(p.x + 10 * s, p.y - 52 * s);
-  ctx.quadraticCurveTo(p.x + 55 * s, p.y - 84 * s, p.x + 100 * s, p.y - 52 * s);
-  ctx.lineTo(p.x + 100 * s, p.y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#2e3a6e';
-  ctx.fillRect(p.x + 34 * s, p.y - 34 * s, 42 * s, 34 * s);
+  if (main) {
+    // Hangar.
+    ctx.fillStyle = '#7c8794';
+    ctx.beginPath();
+    ctx.moveTo(p.x + 10 * s, p.y);
+    ctx.lineTo(p.x + 10 * s, p.y - 52 * s);
+    ctx.quadraticCurveTo(p.x + 55 * s, p.y - 84 * s, p.x + 100 * s, p.y - 52 * s);
+    ctx.lineTo(p.x + 100 * s, p.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#2e3a6e';
+    ctx.fillRect(p.x + 34 * s, p.y - 34 * s, 42 * s, 34 * s);
+  }
 }
 
 /**
@@ -501,10 +604,11 @@ function drawRings(ctx, view) {
   }
 }
 
-/** The island hopper, seen from behind in chase view, in its livery. */
+/** The island hopper (or the Seabird seaplane), seen from behind in chase view, in its livery. */
 function drawPlane(ctx, view) {
   const plane = view.plane;
   const liv = view.livery || LIVERIES[0];
+  const sea = plane.aircraft === 'seabird';
   const cx = VIEW_W / 2;
   const cy = 668;
   ctx.save();
@@ -524,7 +628,9 @@ function drawPlane(ctx, view) {
   ctx.moveTo(0, -58);
   ctx.lineTo(-Math.sin(spin) * 24, -58 + Math.cos(spin) * 28);
   ctx.stroke();
-  // Wings.
+  // Wings: high-mounted on the Seabird, low on the Hopper.
+  ctx.save();
+  if (sea) ctx.translate(0, -34);
   ctx.fillStyle = liv.wing;
   ctx.beginPath();
   ctx.moveTo(-118, -6);
@@ -550,6 +656,7 @@ function drawPlane(ctx, view) {
   ctx.quadraticCurveTo(96, -2, 118, -6);
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
   // Fuselage, seen from behind.
   const body = ctx.createLinearGradient(0, -64, 0, 34);
   body.addColorStop(0, liv.bodyTop);
@@ -591,8 +698,17 @@ function drawPlane(ctx, view) {
     ctx.fillRect(-52, 6 + drop, 26, 5);
     ctx.fillRect(26, 6 + drop, 26, 5);
   }
-  // Gear.
-  if (plane.gear) {
+  // Gear: wheels on the Hopper, twin floats on the Seabird (always down).
+  if (sea) {
+    ctx.fillStyle = '#c8ccd2';
+    ctx.beginPath();
+    ctx.ellipse(-22, 44, 8, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(22, 44, 8, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = liv.tail;
+    ctx.fillRect(-26, 30, 8, 12);
+    ctx.fillRect(18, 30, 8, 12);
+  } else if (plane.gear) {
     ctx.fillStyle = '#20262e';
     ctx.beginPath();
     ctx.arc(-16, 40, 7, 0, Math.PI * 2);
@@ -630,9 +746,12 @@ function drawWorld(ctx, view) {
   drawSea(ctx, view);
   drawIslands(ctx, view);
   drawBoats(ctx, view);
+  drawLandmarks(ctx, view);
   drawAirport(ctx, view);
-  drawRunway(ctx, view, view.flight.course.startRunway, view.flight.course.startRunway.number);
-  drawRunway(ctx, view, view.flight.course.endRunway, view.flight.course.endRunway.number);
+  for (let i = 0; i < view.flight.course.airports.length; i += 1) {
+    const a = view.flight.course.airports[i];
+    drawRunway(ctx, view, a, a.number);
+  }
   drawPAPI(ctx, view);
   drawWindsock(ctx, view);
   drawRings(ctx, view);
@@ -669,7 +788,7 @@ function drawHUD(ctx, view) {
   const metric = view.settings && view.settings.units === 'metric';
   const altText = metric ? `${Math.round(plane.y)} m` : `${Math.round(plane.y * 3.28).toLocaleString('en-US')} ft`;
   const spdText = metric ? `${Math.round(plane.speed * 3.6)} km/h` : `${Math.round(plane.speed * 1.94)} kt`;
-  const speeds = vSpeeds(plane.flaps);
+  const speeds = vSpeeds(plane.flaps, plane.aircraft);
   const vsKt = Math.round(speeds.vs * (metric ? 3.6 : 1.94));
   const vrKt = Math.round(speeds.vr * (metric ? 3.6 : 1.94));
   const vfeKt = Math.round(speeds.vfe * (metric ? 3.6 : 1.94));
@@ -694,7 +813,11 @@ function drawHUD(ctx, view) {
   ctx.fillText(`SCORE ${flight.score}`, VIEW_W - 34, 46);
   ctx.fillStyle = CREAM;
   ctx.font = 'bold 17px system-ui, sans-serif';
-  ctx.fillText(`RINGS ${flight.ringsHit}/${flight.course.rings.length}    TIME ${fmtTime(flight.time)}`, VIEW_W - 34, 76);
+  if (flight.mode === 'free') {
+    ctx.fillText(`LANDINGS ${flight.landings}   ·   TIME ${fmtTime(flight.time)}`, VIEW_W - 34, 76);
+  } else {
+    ctx.fillText(`RINGS ${flight.ringsHit}/${flight.course.rings.length}    TIME ${fmtTime(flight.time)}`, VIEW_W - 34, 76);
+  }
   // V-speeds strip under the instruments.
   ctx.fillStyle = 'rgba(8, 16, 28, 0.58)';
   roundRect(ctx, 18, 98, 330, 26, 8);
@@ -725,7 +848,18 @@ function drawHUD(ctx, view) {
     ctx.fillStyle = AMBER;
     ctx.font = 'bold 14px system-ui, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`${stageLabel}  ·  ${flight.course.def.name.toUpperCase()}`, VIEW_W - 34, 150);
+    const modeLabel = flight.mode === 'free' ? 'FREE FLIGHT' : flight.course.def.name.toUpperCase();
+    ctx.fillText(`${stageLabel}  ·  ${modeLabel}`, VIEW_W - 34, 150);
+  }
+  // Landmarks visited, under the stage chip (Free Flight and courses alike).
+  if (flight.landmarksVisited.length > 0) {
+    ctx.fillStyle = 'rgba(8, 16, 28, 0.58)';
+    roundRect(ctx, VIEW_W - 318, 166, 300, 26, 8);
+    ctx.fill();
+    ctx.fillStyle = GREEN;
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`LANDMARKS  ${flight.landmarksVisited.length}/5`, VIEW_W - 34, 184);
   }
   // ROTATE cue on the takeoff roll.
   if (flight.stage === 'takeoff' && plane.ground && plane.speed >= 30) {
@@ -810,6 +944,15 @@ function drawHUD(ctx, view) {
     ctx.font = 'bold 44px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('RING +100', VIEW_W / 2, 190);
+    ctx.globalAlpha = 1;
+  }
+  // Landmark flash on a fly-by.
+  if (view.landmarkFlash > 0.02) {
+    ctx.globalAlpha = Math.min(0.85, view.landmarkFlash);
+    ctx.fillStyle = '#7dffb0';
+    ctx.font = 'bold 34px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`✓ ${view.landmarkLabel || 'LANDMARK'}  +100`, VIEW_W / 2, 240);
     ctx.globalAlpha = 1;
   }
 }
@@ -1209,7 +1352,11 @@ function drawCockpit(ctx, view) {
   ctx.textAlign = 'center';
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 18px system-ui, sans-serif';
-  ctx.fillText(`SCORE ${flight.score}   ·   RINGS ${flight.ringsHit}/${flight.course.rings.length}   ·   TIME ${fmtTime(flight.time)}`, 640, 534);
+  if (flight.mode === 'free') {
+    ctx.fillText(`SCORE ${flight.score}   ·   LANDINGS ${flight.landings}   ·   LANDMARKS ${flight.landmarksVisited.length}/5   ·   TIME ${fmtTime(flight.time)}`, 640, 534);
+  } else {
+    ctx.fillText(`SCORE ${flight.score}   ·   RINGS ${flight.ringsHit}/${flight.course.rings.length}   ·   TIME ${fmtTime(flight.time)}`, 640, 534);
+  }
   // Stall warning across the windshield, too.
   if (plane.stalled) {
     ctx.globalAlpha = 0.55 + 0.45 * Math.sin(view.time * 12);
@@ -1251,42 +1398,89 @@ function drawTitle(ctx, view) {
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 26px system-ui, sans-serif';
   ctx.fillText('—  I S L A N D   H O P P E R  —', 640, 192);
-  // Course cards: pick one of three, each with its own best score.
-  const courses = ['hopper', 'ridge', 'storm'];
+  // Mode toggle: fly a course, or explore in Free Flight.
+  const mode = view.settings ? view.settings.mode : 'course';
+  const modeBtns = [
+    { id: 'mode:course', label: 'FLY A COURSE', x: 430, on: mode === 'course' },
+    { id: 'mode:free', label: 'FREE FLIGHT', x: 650, on: mode === 'free' },
+  ];
+  for (let i = 0; i < modeBtns.length; i += 1) {
+    const b = modeBtns[i];
+    ctx.fillStyle = b.on ? AMBER : 'rgba(8, 16, 28, 0.72)';
+    roundRect(ctx, b.x, 210, 200, 40, 10);
+    ctx.fill();
+    ctx.strokeStyle = b.on ? '#fff' : 'rgba(255, 210, 122, 0.35)';
+    ctx.lineWidth = b.on ? 3 : 1.5;
+    ctx.stroke();
+    ctx.fillStyle = b.on ? '#0d1117' : CREAM;
+    ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.fillText(b.label, b.x + 100, 236);
+    view.buttons.push({ id: b.id, x: b.x, y: 210, w: 200, h: 40 });
+  }
+  // Course cards: pick one of five, each with its own best score.
+  const courses = ['hopper', 'ridge', 'storm', 'night', 'volcano'];
   const selected = view.settings ? view.settings.course : 'hopper';
   for (let i = 0; i < courses.length; i += 1) {
     const def = COURSES[courses[i]];
-    const x = 130 + i * 360;
-    const y = 224;
+    const x = 68 + i * 232;
+    const y = 266;
     const hot = selected === courses[i];
     ctx.fillStyle = hot ? 'rgba(40, 52, 74, 0.92)' : 'rgba(8, 16, 28, 0.72)';
-    roundRect(ctx, x, y, 300, 128, 12);
+    roundRect(ctx, x, y, 216, 118, 12);
     ctx.fill();
     ctx.strokeStyle = hot ? AMBER : 'rgba(255, 210, 122, 0.35)';
     ctx.lineWidth = hot ? 3 : 1.5;
     ctx.stroke();
     ctx.fillStyle = hot ? AMBER : CREAM;
-    ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillText(def.name, x + 150, y + 34);
+    ctx.font = 'bold 19px system-ui, sans-serif';
+    ctx.fillText(def.name, x + 108, y + 32);
     ctx.fillStyle = CREAM;
-    ctx.font = '15px system-ui, sans-serif';
-    ctx.fillText(def.tag, x + 150, y + 62);
-    ctx.fillText(`${def.rings} rings  ·  ${WEATHERS[def.weather].label}`, x + 150, y + 88);
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.fillText(def.tag, x + 108, y + 58);
+    ctx.fillText(`${def.rings} rings  ·  ${WEATHERS[def.weather].label}`, x + 108, y + 82);
     const best = view.bests ? view.bests[courses[i]] : 0;
     ctx.fillStyle = best > 0 ? GREEN : 'rgba(255, 243, 214, 0.6)';
-    ctx.font = 'bold 15px system-ui, sans-serif';
-    ctx.fillText(best > 0 ? `BEST  ${best}` : 'NOT FLOWN YET', x + 150, y + 114);
-    view.buttons.push({ id: `course:${courses[i]}`, x, y, w: 300, h: 128 });
+    ctx.font = 'bold 13px system-ui, sans-serif';
+    ctx.fillText(best > 0 ? `BEST  ${best}` : 'NOT FLOWN YET', x + 108, y + 106);
+    view.buttons.push({ id: `course:${courses[i]}`, x, y, w: 216, h: 118 });
   }
-  // Livery picker: four paint jobs for the hopper.
+  // Aircraft picker: the Hopper prop plane or the Seabird seaplane.
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 16px system-ui, sans-serif';
-  ctx.fillText('LIVERY', 640, 392);
+  ctx.fillText('AIRCRAFT', 640, 420);
+  const acSelected = view.settings ? view.settings.aircraft : 'hopper';
+  const aircrafts = [
+    { id: 'hopper', label: '✈  HOPPER', sub: 'Prop plane · fast' },
+    { id: 'seabird', label: '🛩  SEABIRD', sub: 'Seaplane · lands on water' },
+  ];
+  for (let i = 0; i < aircrafts.length; i += 1) {
+    const a = aircrafts[i];
+    const x = 430 + i * 220;
+    const y = 432;
+    const hot = acSelected === a.id;
+    ctx.fillStyle = hot ? 'rgba(40, 52, 74, 0.92)' : 'rgba(8, 16, 28, 0.72)';
+    roundRect(ctx, x, y, 200, 52, 10);
+    ctx.fill();
+    ctx.strokeStyle = hot ? AMBER : 'rgba(255, 210, 122, 0.35)';
+    ctx.lineWidth = hot ? 3 : 1.5;
+    ctx.stroke();
+    ctx.fillStyle = hot ? AMBER : CREAM;
+    ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.fillText(a.label, x + 100, y + 22);
+    ctx.fillStyle = 'rgba(255, 243, 214, 0.75)';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.fillText(a.sub, x + 100, y + 42);
+    view.buttons.push({ id: `aircraft:${a.id}`, x, y, w: 200, h: 52 });
+  }
+  // Livery picker: four paint jobs for either aircraft.
+  ctx.fillStyle = AMBER;
+  ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.fillText('LIVERY', 640, 516);
   const livSelected = view.settings ? view.settings.livery : 'coral';
   for (let i = 0; i < LIVERIES.length; i += 1) {
     const liv = LIVERIES[i];
     const x = 370 + i * 140;
-    const y = 404;
+    const y = 528;
     const hot = livSelected === liv.id;
     ctx.fillStyle = liv.body;
     roundRect(ctx, x, y, 120, 44, 8);
@@ -1299,12 +1493,18 @@ function drawTitle(ctx, view) {
     ctx.fillText(liv.name, x + 60, y + 28);
     view.buttons.push({ id: `livery:${liv.id}`, x, y, w: 120, h: 44 });
   }
-  bigButton(ctx, view, 'fly', '✈  FLY', 430, 486, 200, 60);
-  bigButton(ctx, view, 'settings', '⚙ SETTINGS', 650, 486, 200, 60);
+  bigButton(ctx, view, 'fly', '✈  FLY', 430, 600, 200, 60);
+  bigButton(ctx, view, 'settings', '⚙ SETTINGS', 650, 600, 200, 60);
   ctx.fillStyle = 'rgba(255, 243, 214, 0.85)';
   ctx.font = '15px system-ui, sans-serif';
-  ctx.fillText('← → steer  ·  ↑ ↓ pitch  ·  Shift throttle  ·  G gear  ·  F flaps  ·  T/Y trim  ·  C camera  ·  P pause', 640, 592);
-  ctx.fillText('Fly the checklist, taxi out, and land her home — or press ENTER', 640, 620);
+  ctx.fillText('← → steer  ·  ↑ ↓ pitch  ·  Shift throttle  ·  G gear  ·  F flaps  ·  T/Y trim  ·  C camera  ·  P pause', 640, 700);
+  ctx.fillText(
+    mode === 'free'
+      ? 'Free flight: no rings, no timer — explore, land at any airport to refuel'
+      : 'Fly the checklist, taxi out, and land her home — or press ENTER',
+    640,
+    728,
+  );
 }
 
 /** Pre-flight checklist: five items the pilot ticks off before engine start. */
@@ -1572,29 +1772,43 @@ function drawPause(ctx, view) {
   ctx.fillText('PAUSED', 640, 280);
   ctx.font = '20px system-ui, sans-serif';
   ctx.fillText('Take a breath. The islands will wait.', 640, 322);
-  bigButton(ctx, view, 'resume', 'RESUME', 520, 372, 240, 56);
-  bigButton(ctx, view, 'restart', 'RESTART FLIGHT', 520, 444, 240, 56);
-  bigButton(ctx, view, 'pauseSettings', 'SETTINGS', 520, 516, 240, 56);
-  bigButton(ctx, view, 'quit', 'QUIT TO TITLE', 520, 588, 240, 56);
+  bigButton(ctx, view, 'resume', 'RESUME', 520, 360, 240, 56);
+  bigButton(ctx, view, 'restart', 'RESTART FLIGHT', 520, 432, 240, 56);
+  bigButton(ctx, view, 'pauseSettings', 'SETTINGS', 520, 504, 240, 56);
+  if (view.flight.mode === 'free') {
+    bigButton(ctx, view, 'endFlight', 'END FLIGHT', 520, 576, 240, 56);
+    bigButton(ctx, view, 'quit', 'QUIT TO TITLE', 520, 648, 240, 56);
+  } else {
+    bigButton(ctx, view, 'quit', 'QUIT TO TITLE', 520, 576, 240, 56);
+  }
   ctx.font = '16px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255, 243, 214, 0.85)';
-  ctx.fillText('P or Esc to resume', 640, 680);
+  ctx.fillText('P or Esc to resume', 640, 724);
 }
 
 function drawResults(ctx, view) {
   const flight = view.flight;
-  const won = flight.phase === 'landed';
+  const free = flight.mode === 'free';
+  const won = flight.phase === 'landed' || flight.phase === 'finished';
   ctx.fillStyle = 'rgba(8, 14, 26, 0.55)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.textAlign = 'center';
   ctx.fillStyle = won ? GREEN : '#ff6b5e';
   ctx.font = 'bold 54px system-ui, sans-serif';
-  ctx.fillText(won ? 'MISSION COMPLETE' : flight.crashReason.toUpperCase(), 640, 178);
+  ctx.fillText(
+    won ? (free ? 'FLIGHT LOGGED' : 'MISSION COMPLETE') : flight.crashReason.toUpperCase(),
+    640,
+    178,
+  );
   ctx.fillStyle = CREAM;
   ctx.font = '20px system-ui, sans-serif';
   ctx.fillText(
     won
-      ? `Wheels down on runway ${flight.course.endRunway.number} at ${flight.course.endAirport}. The island hopper is home.`
+      ? free
+        ? 'End of the chart — the islands are logged, the tanks are full, the logbook is warm.'
+        : flight.waterLanding
+          ? 'Set down on the water off the islands. The Seabird floats.'
+          : `Wheels down on runway ${flight.course.endRunway.number} at ${flight.course.endAirport}. The island hopper is home.`
       : 'The flight is over — but the islands are still out there.',
     640,
     216,
@@ -1603,45 +1817,62 @@ function drawResults(ctx, view) {
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 18px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('FLIGHT LOG', 490, 282);
-  ctx.fillText('RING SPLITS', 820, 282);
+  ctx.fillText(free ? 'FLIGHT LOG' : 'FLIGHT LOG', 490, 282);
+  ctx.fillText(free ? 'LANDMARKS' : 'RING SPLITS', 820, 282);
   ctx.fillStyle = CREAM;
   ctx.font = '19px system-ui, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`Rings flown ......... ${flight.ringsHit} / ${flight.course.rings.length}`, 340, 320);
-  ctx.fillText(`Ring points ......... ${flight.ringsHit * 100}`, 340, 350);
-  if (won) {
-    ctx.fillText('Landing bonus ..... 250', 340, 380);
-    ctx.fillText(`Time bonus ........ ${flight.timeBonus}`, 340, 410);
-    ctx.fillStyle = flight.landingRating === 'PERFECT' ? GREEN : flight.landingRating === 'SMOOTH' ? AMBER : '#ff9d5c';
-    ctx.font = 'bold 20px system-ui, sans-serif';
-    ctx.fillText(`LANDING: ${flight.landingRating}`, 340, 448);
+  if (free) {
+    ctx.fillText(`Flight time ....... ${fmtTime(flight.time)}`, 340, 320);
+    ctx.fillText(`Landings .......... ${flight.landings}`, 340, 350);
+    ctx.fillText(`Landmarks ......... ${flight.landmarksVisited.length} / 5`, 340, 380);
+    ctx.fillText(`Landing points .... ${flight.landings * 150}`, 340, 410);
   } else {
-    ctx.fillText(`Rings missed ...... ${flight.ringsMissed}`, 340, 380);
-    ctx.fillText(`Flight time ....... ${fmtTime(flight.time)}`, 340, 410);
+    ctx.fillText(`Rings flown ......... ${flight.ringsHit} / ${flight.course.rings.length}`, 340, 320);
+    ctx.fillText(`Ring points ......... ${flight.ringsHit * 100}`, 340, 350);
+    if (won) {
+      ctx.fillText(`${flight.waterLanding ? 'Water landing ....' : 'Landing bonus .....'} ${flight.waterLanding ? 150 : 250}`, 340, 380);
+      ctx.fillText(`Time bonus ........ ${flight.timeBonus}`, 340, 410);
+      ctx.fillStyle = flight.landingRating === 'PERFECT' ? GREEN : flight.landingRating === 'SMOOTH' ? AMBER : '#ff9d5c';
+      ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(`LANDING: ${flight.landingRating}`, 340, 448);
+    } else {
+      ctx.fillText(`Rings missed ...... ${flight.ringsMissed}`, 340, 380);
+      ctx.fillText(`Flight time ....... ${fmtTime(flight.time)}`, 340, 410);
+    }
   }
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 24px system-ui, sans-serif';
   ctx.fillText(`SCORE  ${flight.score}`, 340, 490);
   ctx.fillStyle = CREAM;
   ctx.font = '16px system-ui, sans-serif';
-  ctx.fillText(`Course best  ${view.best}`, 340, 524);
-  // Ring splits, two columns.
-  const splits = flight.ringTimes;
-  for (let i = 0; i < splits.length; i += 1) {
-    const split = splits[i];
-    const col = i < 5 ? 0 : 1;
-    const row = i % 5;
-    const x = 660 + col * 170;
-    const y = 320 + row * 30;
-    ctx.fillStyle = split.hit ? GREEN : '#ff6b5e';
-    ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText(`R${split.n}  ${fmtTime(split.t)}  ${split.hit ? '✓' : '✗'}`, x, y);
-  }
-  if (splits.length === 0) {
-    ctx.fillStyle = 'rgba(255, 243, 214, 0.6)';
-    ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText('No rings reached.', 660, 320);
+  ctx.fillText(free ? `Free flight best  ${view.best}` : `Course best  ${view.best}`, 340, 524);
+  // Right column: ring splits, or the landmark log in Free Flight.
+  if (free) {
+    const marks = flight.course.landmarks;
+    for (let i = 0; i < marks.length; i += 1) {
+      const seen = flight.landmarksVisited.indexOf(marks[i].id) >= 0;
+      ctx.fillStyle = seen ? GREEN : 'rgba(255, 243, 214, 0.5)';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText(`${seen ? '✓' : '·'}  ${marks[i].label}`, 660, 320 + i * 30);
+    }
+  } else {
+    const splits = flight.ringTimes;
+    for (let i = 0; i < splits.length; i += 1) {
+      const split = splits[i];
+      const col = i < 5 ? 0 : 1;
+      const row = i % 5;
+      const x = 660 + col * 170;
+      const y = 320 + row * 30;
+      ctx.fillStyle = split.hit ? GREEN : '#ff6b5e';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText(`R${split.n}  ${fmtTime(split.t)}  ${split.hit ? '✓' : '✗'}`, x, y);
+    }
+    if (splits.length === 0) {
+      ctx.fillStyle = 'rgba(255, 243, 214, 0.6)';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText('No rings reached.', 660, 320);
+    }
   }
   ctx.textAlign = 'center';
   if (flight.score >= view.best && flight.score > 0) {
