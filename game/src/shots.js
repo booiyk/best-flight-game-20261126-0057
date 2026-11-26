@@ -2,16 +2,16 @@
 // Each scene plays the real flight model forward from a fresh course with
 // a simple autopilot, so the frame is what a real flight looks like and the
 // same seed always gives the same frame.
-import { buildCourse } from './course.js';
-import { createFlight, stepFlight } from './flight.js';
+import { buildCourse, terrainHeight } from './course.js';
+import { createFlight, stepFlight, VR, VFE } from './flight.js';
 import { clamp } from './rng.js';
 
 const STEP = 1 / 30;
 
 /** Steer toward a target point (x, y) and manage throttle for a leg. */
-function autopilot(flight, targetX, targetY, throttle, gain = 60) {
+function autopilot(flight, targetX, targetY, throttle, gain = 60, steerGain = 90) {
   const plane = flight.plane;
-  const steer = clamp((targetX - plane.x) / 90, -1, 1);
+  const steer = clamp((targetX - plane.x) / steerGain, -1, 1);
   const pitch = clamp((targetY - plane.y) / gain, -1, 1);
   const throttleDelta = clamp((throttle - plane.throttle) * 2, -0.45, 0.45);
   return { steer, pitch, throttle: throttleDelta };
@@ -37,40 +37,82 @@ function flyFor(flight, seconds, pilot) {
 }
 
 /** Autopilot for the cruise: chase rings, then line up for the runway. */
-function cruisePilot(flight) {
+export function cruisePilot(flight) {
   const plane = flight.plane;
   const ring = nextRing(flight);
+  const endZ = flight.course.endRunway.z0;
   if (plane.ground) {
-    return { steer: 0, pitch: plane.speed > 26 ? 1 : 0, throttle: 0.45 };
+    // Hold the nose down until rotation speed, then rotate.
+    return { steer: 0, pitch: plane.speed >= VR ? 1 : 0, throttle: 0.45 };
   }
-  // Glide path down to the runway threshold: 4 m at z = 6100, rising
+  // Flaps come out in stages as the speed bleeds off on the approach.
+  if (plane.z > endZ - 600 && plane.speed < VFE) plane.flaps = 3;
+  else if (plane.z > endZ - 1000 && plane.speed < VFE) plane.flaps = 2;
+  else if (plane.z > endZ - 1500 && plane.speed < VFE) plane.flaps = 1;
+  // Glide path down to the runway threshold: 4 m at the threshold, rising
   // 12 cm per metre back along the course.
-  const glideY = clamp(4 + (6100 - plane.z) * 0.12, 4, 400);
+  const glideY = clamp(4 + (endZ - 200 - plane.z) * 0.12, 4, 400);
   if (ring) {
     const index = flight.course.rings.indexOf(ring);
-    // From the seventh ring on, blend the ring with the glide path so the
-    // plane is already descending when the last ring is behind it.
-    const targetY = index >= 6 ? Math.min(ring.y, glideY) : ring.y;
+    // From the last four rings on, blend the ring with the glide path so
+    // the plane is already descending when the last ring is behind it —
+    // but never more than 50 m below the ring, or the ring is missed
+    // (hit radius 67 m).
+    const blendFrom = flight.course.rings.length - 4;
+    let targetY = ring.y;
+    if (index >= blendFrom) {
+      targetY = Math.max(Math.min(ring.y, glideY), ring.y - 50);
+    }
+    // Terrain floor: never fly below the hills ahead plus 35 m. Sampled at
+    // three points ahead and at both the plane's x and the target ring's x,
+    // so an island's near edge — and a hill the plane steers toward — is
+    // caught too. A ring below the floor is missed, not flown into.
+    // A miss beats a crash.
+    const floor = Math.max(
+      terrainHeight(flight.course, plane.x, plane.z + 100),
+      terrainHeight(flight.course, plane.x, plane.z + 250),
+      terrainHeight(flight.course, plane.x, plane.z + 400),
+      terrainHeight(flight.course, ring.x, plane.z + 100),
+      terrainHeight(flight.course, ring.x, plane.z + 250),
+      terrainHeight(flight.course, ring.x, plane.z + 400),
+    ) + 35;
+    targetY = Math.max(targetY, floor);
     if (!plane.gear && plane.z > 400) plane.gear = true;
-    return autopilot(flight, ring.x, targetY, index >= 6 ? 0.6 : 0.78);
+    // Climb hard when the next ring sits well above: full throttle buys
+    // climb rate. Pitch gain 40 answers altitude errors faster.
+    const climbBoost = ring.y - plane.y > 120;
+    const throttle = index >= blendFrom ? 0.6 : climbBoost ? 0.95 : 0.78;
+    return autopilot(flight, ring.x, targetY, throttle, 40);
   }
-  // Final approach: glide down the centreline to runway 27. Aim at the
-  // runway itself once close, and never dive steeper than -8 degrees, so
-  // the touchdown stays gentle (slower than a 7 m/s sink).
-  if (plane.z > 5200 && !plane.gear) plane.gear = true;
-  const targetY = plane.z > 5800 ? -15 : glideY;
-  const ctl = autopilot(flight, 0, targetY, 0.34, 25);
-  ctl.pitch = Math.max(ctl.pitch, -0.66);
+  // Final approach: ride the glide path down to the threshold, cross it at
+  // a few metres, then flare — aim just below the runway so the plane
+  // settles onto the strip instead of floating past it. A proportional
+  // controller chasing y=0.5 asymptotes: the sink decays to nothing and
+  // the plane flies the whole runway at 2 m without ever touching down.
+  // Aiming below the strip keeps a steady 1.5-3 m/s sink. Stay fast until
+  // on the glide path: a slow, draggy plane cannot descend steeply enough
+  // to catch a path it is far above. Gain 12 tracks the glide path
+  // aggressively from above; strong centreline steering (gain 50) lines
+  // the plane up for the strip.
+  if (plane.z > endZ - 1000 && !plane.gear) plane.gear = true;
+  const highAbove = plane.y - glideY > 25;
+  const flaring = plane.z > endZ - 200 && !highAbove;
+  const throttle = flaring || !highAbove ? 0.28 : 0.55;
+  const targetY = flaring ? -6 : glideY;
+  const ctl = autopilot(flight, 0, targetY, throttle, flaring ? 25 : 12, 50);
+  ctl.pitch = Math.max(ctl.pitch, -0.9);
   return ctl;
 }
 
 /**
  * Stage the named scene and return the view to draw: the flight, the screen
  * and the camera. Names: start, play, cockpit, end; anything else is start.
+ * `courseId` picks the course (default Island Hopper).
  */
-export function stageShot(name, seed) {
-  const course = buildCourse(seed);
-  const flight = createFlight(course);
+export function stageShot(name, seed, courseId) {
+  const course = buildCourse(seed, courseId);
+  // Staged scenes skip the checklist and taxi: engine running, on runway.
+  const flight = createFlight(course, { skipProcedures: true });
   if (name === 'play') {
     flyFor(flight, 26, cruisePilot);
     return { flight, screen: 'play', camera: 'chase', time: 26 };

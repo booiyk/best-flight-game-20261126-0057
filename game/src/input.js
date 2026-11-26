@@ -1,6 +1,9 @@
 // Keyboard and mouse input for Coral Run. The game canvas is 1280x800
 // internally and scaled by CSS, so mouse coordinates are mapped back into
-// game space before hit-testing the on-screen buttons.
+// game space before hit-testing the on-screen buttons. Keys are bound
+// through the settings (remappable); A/D and W/S stay as fixed alternates.
+import { ALT_BINDINGS } from './settings.js';
+
 export const GAME_W = 1280;
 export const GAME_H = 800;
 
@@ -9,16 +12,26 @@ function clampToGame(value, max) {
   return value < 0 ? 0 : value > max ? max : value;
 }
 
-export function createInput(canvas) {
+export function createInput(canvas, bindings) {
   const input = {
     keys: new Set(),
     pressed: new Set(),
     clicks: [],
     mouse: { x: 0, y: 0 },
+    bindings: bindings || {},
+    capture: null,
 
     attach() {
       window.addEventListener('keydown', (event) => {
         if (event.repeat) return;
+        // Remap capture: the next key goes to the settings screen, not the game.
+        if (this.capture) {
+          const fn = this.capture;
+          this.capture = null;
+          event.preventDefault();
+          fn(event.code);
+          return;
+        }
         this.keys.add(event.code);
         this.pressed.add(event.code);
         if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) {
@@ -51,6 +64,21 @@ export function createInput(canvas) {
       });
     },
 
+    /** Replace the key bindings (after a remap or a settings load). */
+    setBindings(bindings) {
+      this.bindings = bindings || {};
+    },
+
+    /** Call `fn(code)` with the next key pressed (for remapping). */
+    waitKey(fn) {
+      this.capture = fn;
+    },
+
+    /** Stop waiting for a remap key. */
+    cancelWaitKey() {
+      this.capture = null;
+    },
+
     down(code) {
       return this.keys.has(code);
     },
@@ -60,27 +88,49 @@ export function createInput(canvas) {
       return this.pressed.has(code);
     },
 
-    /** Steer axis: -1 left, +1 right, from arrows or A/D. */
+    /** True once, when any of the codes went down. */
+    hitAny(codes) {
+      for (let i = 0; i < codes.length; i += 1) {
+        if (this.pressed.has(codes[i])) return true;
+      }
+      return false;
+    },
+
+    bound(action) {
+      return this.bindings[action] || '';
+    },
+
+    downAction(action) {
+      const primary = this.bindings[action];
+      if (primary && this.keys.has(primary)) return true;
+      const alts = ALT_BINDINGS[action] || [];
+      for (let i = 0; i < alts.length; i += 1) {
+        if (this.keys.has(alts[i])) return true;
+      }
+      return false;
+    },
+
+    /** Steer axis: -1 left, +1 right, from the bound keys or A/D. */
     steer() {
       let value = 0;
-      if (this.down('ArrowLeft') || this.down('KeyA')) value -= 1;
-      if (this.down('ArrowRight') || this.down('KeyD')) value += 1;
+      if (this.downAction('steerLeft')) value -= 1;
+      if (this.downAction('steerRight')) value += 1;
       return value;
     },
 
-    /** Pitch axis: +1 climbs (Up / W), -1 descends. */
+    /** Pitch axis: +1 climbs, -1 descends, from the bound keys or W/S. */
     pitch() {
       let value = 0;
-      if (this.down('ArrowUp') || this.down('KeyW')) value += 1;
-      if (this.down('ArrowDown') || this.down('KeyS')) value -= 1;
+      if (this.downAction('pitchUp')) value += 1;
+      if (this.downAction('pitchDown')) value -= 1;
       return value;
     },
 
-    /** Throttle change per second: Shift/+ up, Control/- down. */
+    /** Throttle change per second: bound keys (or + / -). */
     throttleDelta() {
       let value = 0;
-      if (this.down('ShiftLeft') || this.down('ShiftRight') || this.down('Equal')) value += 0.45;
-      if (this.down('ControlLeft') || this.down('ControlRight') || this.down('Minus')) value -= 0.45;
+      if (this.downAction('thrUp')) value += 0.45;
+      if (this.downAction('thrDown')) value -= 0.45;
       return value;
     },
 

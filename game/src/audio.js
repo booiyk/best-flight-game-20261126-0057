@@ -8,8 +8,26 @@ export function createSound() {
     engineOsc: null,
     engineOsc2: null,
     engineGain: null,
+    warnOsc: null,
+    warnGain: null,
     muted: false,
     started: false,
+    volume: 0.7,
+    engineOn: true,
+    sfxOn: true,
+
+    /** Apply the player's audio settings (volume 0..1, engine, SFX, mute). */
+    applySettings(settings) {
+      this.volume = Math.min(1, Math.max(0, (settings.volume || 0) / 100));
+      this.engineOn = settings.engineSound !== false;
+      this.sfxOn = settings.sfx !== false;
+      this.setMuted(settings.muted === true);
+    },
+
+    /** Master level from the volume slider (0.5 is the old full volume). */
+    masterLevel() {
+      return this.muted ? 0 : this.volume * 0.5;
+    },
 
     /** Create the audio graph on the first user gesture. */
     ensure() {
@@ -20,7 +38,7 @@ export function createSound() {
         if (!Ctor) return;
         this.ctx = new Ctor();
         this.master = this.ctx.createGain();
-        this.master.gain.value = this.muted ? 0 : 0.5;
+        this.master.gain.value = this.masterLevel();
         this.master.connect(this.ctx.destination);
         this.engineGain = this.ctx.createGain();
         this.engineGain.gain.value = 0;
@@ -42,6 +60,15 @@ export function createSound() {
         this.engineGain.connect(this.master);
         this.engineOsc.start();
         this.engineOsc2.start();
+        // Stall horn: a steady reed tone, silent until the wing quits.
+        this.warnGain = this.ctx.createGain();
+        this.warnGain.gain.value = 0;
+        this.warnOsc = this.ctx.createOscillator();
+        this.warnOsc.type = 'square';
+        this.warnOsc.frequency.value = 950;
+        this.warnOsc.connect(this.warnGain);
+        this.warnGain.connect(this.master);
+        this.warnOsc.start();
         // Browsers often create the context suspended; resume it now that
         // a gesture has happened, otherwise the game stays silent.
         if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -50,15 +77,28 @@ export function createSound() {
       }
     },
 
-    /** Engine note follows throttle and speed; silent on the ground at idle. */
-    setEngine(throttle, speed, airborne) {
+    /** Engine note follows RPM and throttle; silent with the engine off. */
+    setEngine(rpm, throttle, airborne) {
       if (!this.ctx || !this.engineOsc) return;
       const t = this.ctx.currentTime;
-      const level = airborne ? 0.05 + throttle * 0.09 : throttle * 0.03;
+      const level = !this.engineOn ? 0 : airborne ? 0.04 + throttle * 0.09 : throttle * 0.03;
       this.engineGain.gain.setTargetAtTime(level, t, 0.1);
-      const freq = 52 + throttle * 46 + speed * 0.12;
+      const freq = 42 + (rpm / 2700) * 118;
       this.engineOsc.frequency.setTargetAtTime(freq, t, 0.1);
       this.engineOsc2.frequency.setTargetAtTime(freq * 2, t, 0.1);
+    },
+
+    /** Stall horn on or off (a steady reed tone while stalled). */
+    setStallWarn(on) {
+      if (!this.ctx || !this.warnGain) return;
+      this.warnGain.gain.setTargetAtTime(on && this.sfxOn ? 0.1 : 0, this.ctx.currentTime, 0.05);
+    },
+
+    /** Three quick beeps: the gear warning. */
+    gearBeep() {
+      this.tone(1200, 0.09, 0.18, 'square', 0);
+      this.tone(1200, 0.09, 0.18, 'square', 0.14);
+      this.tone(1200, 0.09, 0.18, 'square', 0.28);
     },
 
     /** Two-note chime when a ring is flown. */
@@ -98,7 +138,7 @@ export function createSound() {
     },
 
     tone(freq, dur, vol, type, delay) {
-      if (!this.ctx || !this.master) return;
+      if (!this.ctx || !this.master || !this.sfxOn) return;
       try {
         const t0 = this.ctx.currentTime + delay;
         const osc = this.ctx.createOscillator();
@@ -120,7 +160,7 @@ export function createSound() {
     setMuted(muted) {
       this.muted = muted;
       if (this.master && this.ctx) {
-        this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.05);
+        this.master.gain.setTargetAtTime(this.masterLevel(), this.ctx.currentTime, 0.05);
       }
     },
   };
