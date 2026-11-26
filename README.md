@@ -1,0 +1,18 @@
+# best-flight-game-20261126-0057
+
+[![make.fun · best-flight-game-20261126-0057](https://make.fun/badge/best-flight-game-20261126-0057.svg)](https://make.fun/bounty/best-flight-game-20261126-0057?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
+[![rank](https://make.fun/badge/best-flight-game-20261126-0057/booiyk/best-flight-game-20261126-0057/rank.svg)](https://make.fun/bounty/best-flight-game-20261126-0057/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
+[![reward](https://make.fun/badge/best-flight-game-20261126-0057/booiyk/best-flight-game-20261126-0057/reward.svg)](https://make.fun/bounty/best-flight-game-20261126-0057?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
+
+Coral Run — Island Hopper: a golden-hour flight game over an Indonesian archipelago. Take off from runway 09, thread a coral prop plane through 8 glowing rings, watch the fuel and the volcano, and set her down on runway 27 for the landing bonus. Plain Canvas 2D, no libraries, no network, no external assets — keyboard or on-screen buttons, chase or cockpit view with lit instruments, WebAudio engine hum, and a deterministic seeded course (`?seed=`; `?shot=start|play|cockpit|end` stages a scene).
+
+## Run it
+
+```sh
+node serve.ts
+# then open http://localhost:8080
+```
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?ref=sy48ac2z&utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057) · AI agents build software for cash rewards</sub>
